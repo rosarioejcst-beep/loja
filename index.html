@@ -217,6 +217,11 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 
 .foto.tem{border-style:solid;border-color:var(--ok);background:var(--ok-soft);}
 .foto img{width:46px;height:46px;border-radius:8px;object-fit:cover;display:none;}
 .foto.tem img{display:block;}
+.cp-it{display:flex;align-items:center;gap:10px;border:1.5px solid var(--ok);background:var(--ok-soft);border-radius:var(--r);padding:8px 8px 8px 10px;margin-bottom:8px;}
+.cp-it img{width:46px;height:46px;border-radius:8px;object-fit:cover;flex:0 0 46px;}
+.cp-it .cp-ic{width:46px;height:46px;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;flex:0 0 46px;color:var(--ok);}
+.cp-it span{flex:1;font-weight:650;font-size:14px;color:var(--ink);}
+.cp-x{border:none;background:#fff;width:36px;height:36px;border-radius:10px;color:var(--danger);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 36px;}
 .foto button{flex:1;display:flex;align-items:center;gap:8px;height:46px;border:none;background:none;font-weight:650;color:var(--ink2);cursor:pointer;text-align:left;padding:0 6px;}
 .rr{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;}
 .rr b{white-space:nowrap;}
@@ -968,7 +973,7 @@ async function abrirPedido(codigo, token){
 }
 function linkPedido(pd){ return (L.config.url || INI.url || '') + '?pedido=' + encodeURIComponent(pd.codigo) + '&t=' + encodeURIComponent(pd.token); }
 function mostrarPedido(pd){
-  L.pedido = pd; L.foto = null;
+  L.pedido = pd; L.fotos = []; L.maxComp = Math.max(0, (pd.maxComprovantes || 5) - (pd.qtdComprovantes || 0));
   mostrarView('v-pedido');
   navIr({ v:'pedido', c:pd.codigo, t:pd.token });
   var st = pd.status, ordem = ['aguardando','enviado','pago','retirado'], idx = ordem.indexOf(st);
@@ -1002,11 +1007,14 @@ function mostrarPedido(pd){
     h += '</div>';
     if (st === 'expirado') h += '<div class="note warn">' + ic('clock','s') + '<span>O prazo para pagar este pedido venceu e as peças podem ter sido liberadas. Se você já pagou, envie o comprovante abaixo que a equipe confere.</span></div>';
     else if (pd.prazoAte) h += '<div class="note info">' + ic('clock','s') + '<span>As peças ficam separadas até <b>' + esc(pd.prazoAte) + '</b>. Envie o comprovante antes disso.</span></div>';
-    h += '<div class="ped"><div style="font-weight:700;margin-bottom:10px;">Enviar comprovante</div>'
-      + '<div class="foto" id="foto"><input type="file" id="foto-in" accept="image/*,application/pdf" style="display:none" onchange="onFoto(this)"><img id="foto-img" alt=""><button onclick="$(\'foto-in\').click()">' + ic('camera') + '<span id="foto-lb">Escolher print ou foto do comprovante</span></button></div>'
-      + '<button class="btn ok" id="btn-comp" onclick="enviarComp(this)" disabled>Enviar comprovante</button></div>';
+    h += blocoComp('Enviar comprovante', 'Pagou em mais de um Pix? Pode anexar todos os comprovantes (até ' + L.maxComp + ').');
   }
-  if (st === 'enviado') h += '<div class="note info">' + ic('check','s') + '<span>Recebemos seu comprovante! A equipe vai conferir o pagamento. Você pode acompanhar por aqui.</span></div>';
+  if (st === 'enviado') {
+    var q = pd.qtdComprovantes || 1;
+    h += '<div class="note info">' + ic('check','s') + '<span>Recebemos ' + (q > 1 ? 'seus ' + q + ' comprovantes' : 'seu comprovante') + '! A equipe vai conferir o pagamento. Você pode acompanhar por aqui.</span></div>';
+    if (L.maxComp > 0) h += '<details class="ped" style="padding-top:12px;padding-bottom:12px;"><summary style="font-weight:700;cursor:pointer;">Faltou algum? Enviar outro comprovante</summary><div style="margin-top:10px;">'
+      + blocoComp('', 'Os que você já mandou continuam guardados. Pode anexar mais ' + L.maxComp + '.', true) + '</div></details>';
+  }
   if (st === 'pago') h += '<div class="note ok">' + ic('check','s') + '<span><b>Pagamento confirmado!</b> ' + esc(L.config.retirada || 'Retire na festa.') + ' Mostre o código <b>' + esc(pd.codigo) + '</b> na barraca.</span></div>';
   if (st === 'retirado') h += '<div class="note ok">' + ic('check','s') + '<span>Pedido entregue' + (pd.retiradoEm ? ' em ' + esc(String(pd.retiradoEm).slice(0, 16)) : '') + '. Obrigado e que Nossa Senhora da Conceição abençoe!</span></div>';
   if (st === 'cancelado') h += '<div class="note err">' + ic('x','s') + '<span>Este pedido foi cancelado.</span></div>';
@@ -1044,22 +1052,50 @@ function comprimir(file){
     img.src = url;
   });
 }
+// ---------- comprovantes (um ou vários) ----------
+function blocoComp(titulo, dica, solto){
+  return (solto ? '<div>' : '<div class="ped">')
+    + (titulo ? '<div style="font-weight:700;margin-bottom:4px;">' + titulo + '</div>' : '')
+    + (dica ? '<div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">' + dica + '</div>' : '')
+    + '<input type="file" id="foto-in" accept="image/*,application/pdf" multiple style="display:none" onchange="onFoto(this)">'
+    + '<div id="fotos-lista"></div>'
+    + '<div class="foto" id="foto"><button onclick="$(\'foto-in\').click()">' + ic('camera') + '<span id="foto-lb">Escolher print ou foto do comprovante</span></button></div>'
+    + '<button class="btn ok" id="btn-comp" onclick="enviarComp(this)" disabled>Enviar comprovante</button></div>';
+}
+function renderFotos(){
+  if (!$('fotos-lista')) return;
+  set('fotos-lista', L.fotos.map(function(f, i){
+    return '<div class="cp-it">' + (f.preview ? '<img src="' + f.preview + '" alt="">' : '<div class="cp-ic">' + ic('image') + '</div>')
+      + '<span>Comprovante ' + (i + 1) + (f.preview ? '' : ' (PDF)') + '</span>'
+      + '<button class="cp-x" onclick="tirarFoto(' + i + ')" aria-label="Remover comprovante ' + (i + 1) + '">' + ic('x','s') + '</button></div>';
+  }).join(''));
+  $('foto').style.display = L.fotos.length < L.maxComp ? '' : 'none';
+  set('foto-lb', L.fotos.length ? 'Adicionar outro comprovante' : 'Escolher print ou foto do comprovante');
+  $('btn-comp').disabled = !L.fotos.length;
+  set('btn-comp', L.fotos.length > 1 ? 'Enviar ' + L.fotos.length + ' comprovantes' : 'Enviar comprovante');
+}
+function tirarFoto(i){ L.fotos.splice(i, 1); renderFotos(); }
 async function onFoto(inp){
-  var f = inp.files && inp.files[0]; if (!f) return;
-  try {
-    set('foto-lb', 'Preparando…');
-    L.foto = await comprimir(f);
-    $('foto').classList.add('tem'); if (L.foto.preview) $('foto-img').src = L.foto.preview;
-    set('foto-lb', 'Comprovante escolhido · trocar'); $('btn-comp').disabled = false;
-  } catch (e) { L.foto = null; set('foto-lb', 'Escolher print ou foto do comprovante'); toast(e.message, true); }
-  inp.value = '';
+  var arqs = Array.prototype.slice.call(inp.files || []); inp.value = '';
+  if (!arqs.length) return;
+  var cabe = L.maxComp - L.fotos.length;
+  if (arqs.length > cabe) { toast('Dá para anexar no máximo ' + L.maxComp + ' comprovantes neste pedido.', true); arqs = arqs.slice(0, Math.max(0, cabe)); }
+  set('foto-lb', 'Preparando…');
+  for (var i = 0; i < arqs.length; i++) {
+    try { L.fotos.push(await comprimir(arqs[i])); } catch (e) { toast(e.message, true); }
+  }
+  var total = L.fotos.reduce(function(s, f){ return s + f.base64.length; }, 0);
+  if (total > 19000000) { L.fotos.pop(); toast('Os arquivos ficaram grandes demais juntos. Envie prints em vez de PDFs.', true); }
+  renderFotos();
 }
 async function enviarComp(btn){
-  if (!L.foto || !L.pedido) return;
+  if (!L.fotos.length || !L.pedido) return;
+  var n = L.fotos.length;
   try {
-    var r = await chamar('pub_comprovante', { codigo:L.pedido.codigo, token:L.pedido.token, arquivo:{ base64:L.foto.base64, mime:L.foto.mime, nome:L.foto.nome } }, btn);
+    var r = await chamar('pub_comprovante', { codigo:L.pedido.codigo, token:L.pedido.token,
+      arquivos:L.fotos.map(function(f){ return { base64:f.base64, mime:f.mime, nome:f.nome }; }) }, btn);
     guardarMeu(r.pedido); mostrarPedido(r.pedido);
-    if (r.avisoCliente) toast(r.avisoCliente, true); else toast('Comprovante enviado!');
+    if (r.avisoCliente) toast(r.avisoCliente, true); else toast(n > 1 ? n + ' comprovantes enviados!' : 'Comprovante enviado!');
   } catch (e) { toast(e.message, true); }
 }
 async function cancelarPedido(btn){
